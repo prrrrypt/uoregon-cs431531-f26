@@ -1,0 +1,43 @@
+\documentclass[sigconf,nonacm]{acmart}
+\settopmatter{printacmref=false}
+\renewcommand\footnotetextcopyrightpermission[1]{}
+\pagestyle{plain}
+\usepackage{booktabs}
+\begin{document}
+\title{Distributed Sparse Matrix--Vector Multiplication with MPI and OpenMP}
+\author{Pria Wisetmongkolchai}
+\maketitle
+\vspace{-1.3em}
+\section{Implementation}
+Distributed sparse matrix--vector multiplication (SpMV) in coordinate (COO) format was implemented by completing \texttt{spmv\_coo\_naive()}. MPI rank 0 reads the matrix and input vector, broadcasts the dimensions and vector using \texttt{MPI\_Bcast}, and partitions the nonzero entries evenly using three \texttt{MPI\_Scatter} calls (row indices, column indices, and values). When the nonzero count is not divisible by the number of ranks, the last partition is padded with zero-valued entries and valid one-based indices. Each rank computes a partial result using the existing OpenMP-enabled COO SpMV routine, which uses per-row locks to prevent races. Finally, \texttt{MPI\_Reduce} with \texttt{MPI\_SUM} combines the partial vectors at rank 0.
+
+\section{Experimental Setup}
+Experiments ran using OpenMPI 4.1.5 and Slurm's \texttt{srun --mpi=pmix} launcher. All six configurations used one compute node. The \texttt{cant} matrix has 62,451 rows and columns and 2,034,917 stored nonzeros, expanded to 4,007,383 nonzeros because the matrix is symmetric. The number of MPI ranks (1, 2, 4, and 8, each with one OpenMP thread) are varied and compared two 28-core configurations: four MPI ranks with seven OpenMP threads per rank, and one MPI rank with 28 OpenMP threads. Each configuration was measured once using the timers already present in the starter code.
+
+\begin{table}[h]
+\centering
+\caption{Reported rank-0 stage timings in milliseconds.}
+\label{tab:timings}
+\scriptsize
+\begin{tabular}{@{}rrr rrrr@{}}
+\toprule
+MPI & OMP/rank & Cores & Bcast & Scatter & SpMV & Reduce\\
+\midrule
+1 & 1  & 1  & 0.030 & 0.034 & 36.763 & 0.057\\
+2 & 1  & 2  & 8.534 & 14.181 & 16.466 & 0.433\\
+4 & 1  & 4  & 21.439 & 21.016 & 10.108 & 1.270\\
+8 & 1  & 8  & 14.802 & 29.592 & 4.422 & 1.464\\
+4 & 7  & 28 & 20.558 & 18.179 & 2.155 & 0.985\\
+1 & 28 & 28 & 0.041 & 0.052 & 5.573 & 0.133\\
+\bottomrule
+\end{tabular}
+\end{table}
+\vspace{-0.6em}
+\section{Results and Discussion}
+Using the one-rank, one-thread local SpMV time (36.763 ms) as a baseline, the rank-0 local SpMV speedups for 2, 4, and 8 MPI ranks were 2.23$\times$, 3.64$\times$, and 8.31$\times$, respectively. The corresponding local speedups for four ranks with seven threads each and one rank with 28 threads were 17.06$\times$ and 6.60$\times$. The apparent superlinear results likely reflect a combination of different per-rank workloads, cache effects, and measurement variability; they should not be interpreted as full-program parallel speedup.
+
+Among the tested configurations, four MPI ranks with seven OpenMP threads produced the lowest rank-0 \emph{local computation} time (2.155 ms). However, it spent 20.558 ms broadcasting and 18.179 ms scattering data. By comparison, one MPI rank with 28 threads took 5.573 ms for local SpMV, but broadcast and scatter together took only 0.093 ms. The sum of rank-0 broadcast, scatter, SpMV, and reduction timings was 41.877 ms for the four-rank hybrid configuration versus 5.799 ms for the one-rank, 28-thread configuration. Thus, the fastest local calculation was not the lowest-cost measured computation-and-communication configuration.
+
+\section{Correctness and Limitations}
+Every submitted job completed with exit code zero and produced an output vector. The one-rank, one-thread output matched the provided reference file exactly. Other configurations showed differences at approximately the $10^{-10}$ level in displayed values, consistent with changed floating-point summation order. The timings in Table~\ref{tab:timings} are from rank 0 only. They do not measure the slowest rank or a synchronized end-to-end parallel runtime. Results also come from single runs on one node, so additional repetitions and experiments across multiple nodes would be needed to draw stronger scalability conclusions.
+\end{document}
