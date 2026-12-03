@@ -7,8 +7,10 @@
 #SBATCH --time=2                 ### wall-clock time limit, in minutes
 #SBATCH --mem=100000M            ### memory limit per node, in MB
 #SBATCH --nodes=1                ### number of nodes to use
-#SBATCH --ntasks-per-node=8      ### number of tasks to launch per node
-#SBATCH --cpus-per-task=1        ### number of cores for each task
+#SBATCH --ntasks-per-node=1      ### number of tasks to launch per node
+#SBATCH --cpus-per-task=28        ### number of cores for each task
 
 module load openmpi/4.1.5
-mpirun -np $SLURM_NTASKS ./spmv cant/cant.mtx cant/b.mtx ./ans.mtx
+export OMP_NUM_THREADS=28
+export OMP_PROC_BIND=true
+srun --mpi=pmix ./spmv cant/cant.mtx cant/b.mtx ./ans.mtx
